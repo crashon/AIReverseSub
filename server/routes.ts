@@ -10,7 +10,23 @@ import { z } from "zod";
 
 const upload = multer({ 
   storage: multer.memoryStorage(),
-  limits: { fileSize: 100 * 1024 * 1024 } // 100MB limit
+  limits: { 
+    fileSize: 10 * 1024 * 1024, // 10MB limit for subtitle files
+    files: 1
+  },
+  fileFilter: (req, file, cb) => {
+    // Only allow subtitle files
+    const allowedMimeTypes = ['text/plain', 'application/x-subrip'];
+    const allowedExtensions = ['.srt', '.vtt'];
+    
+    const fileExtension = file.originalname.toLowerCase().substring(file.originalname.lastIndexOf('.'));
+    
+    if (allowedMimeTypes.includes(file.mimetype) || allowedExtensions.includes(fileExtension)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only SRT and VTT subtitle files are allowed'));
+    }
+  }
 });
 
 export async function registerRoutes(app: Express): Promise<Server> {

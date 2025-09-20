@@ -1,53 +1,83 @@
-import { exec } from "child_process";
+import { execFile } from "child_process";
 import { promisify } from "util";
 import path from "path";
 import fs from "fs/promises";
 import { SubtitleEntry } from "@shared/schema";
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 export class YouTubeService {
   private async ensureYtDlp(): Promise<void> {
     try {
-      await execAsync("yt-dlp --version");
+      await execFileAsync("yt-dlp", ["--version"], { timeout: 10000 });
     } catch (error) {
       throw new Error("YouTube subtitle extraction is temporarily unavailable. Please try uploading an SRT file instead.");
+    }
+  }
+
+  private validateYouTubeUrl(url: string): boolean {
+    try {
+      const parsedUrl = new URL(url);
+      const allowedDomains = ['youtube.com', 'www.youtube.com', 'youtu.be', 'm.youtube.com'];
+      return allowedDomains.includes(parsedUrl.hostname);
+    } catch {
+      return false;
     }
   }
 
   async extractSubtitles(videoUrl: string): Promise<SubtitleEntry[]> {
     await this.ensureYtDlp();
 
+    if (!this.validateYouTubeUrl(videoUrl)) {
+      throw new Error("Invalid YouTube URL. Please provide a valid YouTube video URL.");
+    }
+
     const tempDir = path.join(process.cwd(), "temp");
     await fs.mkdir(tempDir, { recursive: true });
 
-    const outputTemplate = path.join(tempDir, "%(title)s.%(ext)s");
+    const outputTemplate = path.join(tempDir, "video.%(ext)s");
     
     try {
       // First try to get available subtitles
-      const { stdout: subtitleList } = await execAsync(
-        `yt-dlp --list-subs "${videoUrl}"`,
+      const { stdout: subtitleList } = await execFileAsync(
+        "yt-dlp", 
+        ["--list-subs", videoUrl],
         { timeout: 30000 }
       );
 
-      let command: string;
-      
       if (subtitleList.includes("en") || subtitleList.includes("auto")) {
         // Download existing subtitles
-        command = `yt-dlp --write-sub --write-auto-sub --skip-download --sub-format srt --sub-langs en -o "${outputTemplate}" "${videoUrl}"`;
+        await execFileAsync(
+          "yt-dlp",
+          [
+            "--write-sub", 
+            "--write-auto-sub", 
+            "--skip-download", 
+            "--sub-format", "srt", 
+            "--sub-langs", "en", 
+            "-o", outputTemplate, 
+            videoUrl
+          ],
+          { timeout: 60000 }
+        );
       } else {
         // Extract audio and use Whisper
         const audioFile = path.join(tempDir, "audio.wav");
-        await execAsync(
-          `yt-dlp -x --audio-format wav --audio-quality 0 -o "${audioFile}" "${videoUrl}"`,
+        await execFileAsync(
+          "yt-dlp",
+          [
+            "-x", 
+            "--audio-format", "wav", 
+            "--audio-quality", "0", 
+            "-o", audioFile, 
+            videoUrl
+          ],
           { timeout: 120000 }
         );
         
         // Use OpenAI Whisper for transcription
         return await this.transcribeAudio(audioFile);
       }
-
-      const { stdout } = await execAsync(command, { timeout: 60000 });
       
       // Find the downloaded subtitle file
       const files = await fs.readdir(tempDir);

@@ -23,6 +23,7 @@ export class MemStorage implements IStorage {
       id,
       progress: insertJob.progress || 0,
       customTone: insertJob.customTone || null,
+      sourceUrl: insertJob.sourceUrl || null,
       createdAt: now,
       updatedAt: now,
     };
