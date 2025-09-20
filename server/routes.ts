@@ -44,6 +44,25 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Update translation job
+  app.patch("/api/translation-jobs/:id", async (req, res) => {
+    try {
+      const job = await storage.updateTranslationJob(req.params.id, req.body);
+      if (!job) {
+        return res.status(404).json({ message: "Translation job not found" });
+      }
+      
+      // If uploading original subtitles, start translation process
+      if (req.body.originalSubtitles && req.body.status === 'translating') {
+        processTranslationJobFromSubtitles(req.params.id, req.body.originalSubtitles).catch(console.error);
+      }
+      
+      res.json(job);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to update translation job" });
+    }
+  });
+
   // Get all translation jobs
   app.get("/api/translation-jobs", async (req, res) => {
     try {
@@ -115,6 +134,56 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   const httpServer = createServer(app);
   return httpServer;
+}
+
+async function processTranslationJobFromSubtitles(jobId: string, originalSubtitles: any[]) {
+  try {
+    const job = await storage.getTranslationJob(jobId);
+    if (!job) return;
+
+    // Start translation from uploaded subtitles
+    await storage.updateTranslationJob(jobId, {
+      status: "translating",
+      progress: 40
+    });
+
+    const translatedSubtitles = await translationService.translateSubtitles(
+      originalSubtitles,
+      job.sourceLanguage,
+      job.targetLanguage,
+      job.intermediateLanguage
+    );
+
+    await storage.updateTranslationJob(jobId, {
+      progress: 70
+    });
+
+    // Apply tone adjustment
+    await storage.updateTranslationJob(jobId, { 
+      status: "adjusting_tone", 
+      progress: 80 
+    });
+
+    const finalSubtitles = await translationService.adjustTone(
+      translatedSubtitles,
+      job.toneStyle,
+      job.customTone || undefined
+    );
+
+    // Complete the job
+    await storage.updateTranslationJob(jobId, {
+      status: "completed",
+      progress: 100,
+      translatedSubtitles: finalSubtitles as any
+    });
+
+  } catch (error) {
+    console.error("Translation job failed:", error);
+    await storage.updateTranslationJob(jobId, {
+      status: "failed",
+      errorMessage: error instanceof Error ? error.message : "Unknown error"
+    });
+  }
 }
 
 async function processTranslationJob(jobId: string) {

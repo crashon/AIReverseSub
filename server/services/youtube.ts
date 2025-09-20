@@ -11,7 +11,7 @@ export class YouTubeService {
     try {
       await execAsync("yt-dlp --version");
     } catch (error) {
-      throw new Error("yt-dlp is not installed. Please install it with: pip install yt-dlp");
+      throw new Error("YouTube subtitle extraction is temporarily unavailable. Please try uploading an SRT file instead.");
     }
   }
 

@@ -96,6 +96,30 @@ export default function Home() {
           title: "파일 업로드 완료",
           description: `${result.subtitles.length}개의 자막 라인을 읽었습니다.`,
         });
+
+        // Create translation job with uploaded subtitles
+        const jobData: TranslationJobRequest = {
+          sourceLanguage,
+          intermediateLanguage,
+          targetLanguage,
+          toneStyle: selectedTone,
+          customTone: selectedTone === "custom" ? customTone : undefined,
+        };
+        
+        // Store the uploaded subtitles temporarily and create job
+        const job = await createJobMutation.mutateAsync(jobData);
+        
+        // Update the job with the uploaded subtitles directly
+        await fetch(`/api/translation-jobs/${job.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            originalSubtitles: result.subtitles,
+            status: 'translating',
+            progress: 30
+          })
+        });
+        
       } catch (error) {
         toast({
           title: "업로드 실패",
